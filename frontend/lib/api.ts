@@ -185,10 +185,26 @@ export type SmartThumbnail = {
 };
 const API = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
-function errorMessage(status: number, body: unknown): string {
+function errorMessage(status: number, body: unknown, path: string): string {
   const detail =
     (body as { detail?: unknown; message?: unknown } | null)?.detail ??
     (body as { message?: unknown } | null)?.message;
+  if (status === 429) {
+    const retryAfter =
+      typeof detail === "object" && detail !== null && "retry_after" in detail
+        ? Number(detail.retry_after)
+        : NaN;
+    const wait = Number.isFinite(retryAfter) && retryAfter > 0
+      ? ` حاول مجددًا بعد ${Math.ceil(retryAfter)} ثانية.`
+      : " حاول مجددًا بعد قليل.";
+    const subject = path === "/auth/password" ? "محاولات تسجيل الدخول" : "الطلبات";
+    return `تم إيقاف ${subject} مؤقتًا بسبب تكرار المحاولة.${wait}`;
+  }
+  if (status === 401 && typeof detail === "object" && detail !== null && "remaining" in detail) {
+    const remaining = Number(detail.remaining);
+    if (Number.isInteger(remaining) && remaining >= 0)
+      return `كلمة المرور غير صحيحة. المحاولات المتبقية: ${remaining}.`;
+  }
   if (Array.isArray(detail)) {
     const fields = detail
       .map((item) => {
@@ -235,7 +251,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     if (response.status === 401) handleUnauthorized(path);
-    throw Object.assign(new Error(errorMessage(response.status, body)), {
+    throw Object.assign(new Error(errorMessage(response.status, body, path)), {
       detail: body?.detail,
       status: response.status,
     });
@@ -259,7 +275,7 @@ async function upload<T>(path: string, body: FormData): Promise<T> {
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     if (response.status === 401) handleUnauthorized(path);
-    throw Object.assign(new Error(errorMessage(response.status, data)), {
+    throw Object.assign(new Error(errorMessage(response.status, data, path)), {
       detail: data?.detail,
       status: response.status,
     });
