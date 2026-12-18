@@ -14,7 +14,9 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "http://13.49.70.12:8000/api/$1"
+      "destination": {
+        "service": "api"
+      }
     },
     {
       "source": "/(.*)",
